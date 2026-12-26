@@ -28,6 +28,8 @@ FEED_PARAMS = [
     ("sort", "newest"),
 ]
 SHOP_URL = "https://rivian.com/configurations/inventory/pre-owned/"
+# Rivian hides California trucks from out-of-state ZIPs, so link with a local one.
+CALIFORNIA_ZIP = "90501"
 NTFY_URL = "https://ntfy.sh/"
 USER_AGENT = "r1t-listing-alerts/1.0 (personal feed reader)"
 
@@ -234,8 +236,11 @@ def update_presence(known, current, now):
 # --- Notifications ----------------------------------------------------------
 
 
-def shop_link(listing_id):
-    zip_code = os.environ.get("ZIP_CODE", "").strip()
+def shop_link(listing_id, item):
+    if item.get("state") == "California":
+        zip_code = CALIFORNIA_ZIP
+    else:
+        zip_code = os.environ.get("ZIP_CODE", "").strip()
     return SHOP_URL + listing_id + (f"?postal_code={zip_code}" if zip_code else "")
 
 
@@ -266,7 +271,7 @@ def send_discord(listing_id, item):
     post_discord({
         "embeds": [{
             "title": f"{item['title']} - {item['price']}",
-            "url": shop_link(listing_id),
+            "url": shop_link(listing_id, item),
             "description": summary(item)
             + f"\nPhone push: {'yes' if item['push'] else 'no (filtered by config.json)'}",
         }]
@@ -280,7 +285,7 @@ def send_ntfy(listing_id, item):
         "message": summary(item),
         "priority": 5,
         "tags": ["pickup_truck"],
-        "click": shop_link(listing_id),
+        "click": shop_link(listing_id, item),
     })
 
 
@@ -380,7 +385,7 @@ def run(config_path, state_path, dry_run=False, now=None):
         for listing_id in new:
             item = known[listing_id]
             print(f"\n{item['title']} - {item['price']}\n{summary(item)}")
-            print(f"Phone push: {item['push']}\n{shop_link(listing_id)}")
+            print(f"Phone push: {item['push']}\n{shop_link(listing_id, item)}")
         return errors
 
     errors += deliver(known)
@@ -391,9 +396,10 @@ def run(config_path, state_path, dry_run=False, now=None):
     return errors
 
 
-def test_notify():
+def test_notify(state_path):
+    """Send a test alert, using a real listing if one is saved."""
     item = {
-        "title": "TEST 2025 R1T Tri Max",
+        "title": "2025 R1T Tri Max",
         "price": "$0",
         "listed": datetime.now(timezone.utc).isoformat(),
         "exterior": "Forest Green",
@@ -402,8 +408,13 @@ def test_notify():
         "state": "California",
         "push": True,
     }
-    results = [attempt("ntfy", send_ntfy, "0" * 32, item),
-               attempt("discord", send_discord, "0" * 32, item)]
+    listing_id = "0" * 32
+    for listing_id, saved in load_state(state_path)["listings"].items():
+        item.update(saved)
+        break
+    item.update(title=f"TEST {item['title']}", push=True)
+    results = [attempt("ntfy", send_ntfy, listing_id, item),
+               attempt("discord", send_discord, listing_id, item)]
     return [e for e in results if e]
 
 
@@ -415,7 +426,7 @@ def main():
                         help="send a test message to both channels")
     args = parser.parse_args()
     if args.test_notify:
-        errors = test_notify()
+        errors = test_notify(ROOT / "state.json")
     else:
         try:
             errors = run(ROOT / "config.json", ROOT / "state.json", args.dry_run)

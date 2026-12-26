@@ -89,7 +89,7 @@ def test_new_match_alerts_both_channels_once(world):
     assert world.counts() == (1, 1)
     push = world.ntfy[0]
     assert push["priority"] == 5
-    assert push["click"] == f"{tracker.SHOP_URL}{TRI}?postal_code=00000"
+    assert push["click"] == f"{tracker.SHOP_URL}{TRI}?postal_code=90501"
     assert push["title"] == "2025 R1T Tri Max - $81,500"
     assert "Forest Green" in push["message"] and "Ocean Coast Signature" in push["message"]
     lookups = len(world.gets)
@@ -138,6 +138,22 @@ def test_california_filter(world, allowed, state, name, pushes):
     assert world.run() == []
     assert world.counts() == (pushes, 1)
     assert f"Location: {name}" in world.discord[0]["embeds"][0]["description"]
+
+
+@pytest.mark.parametrize("state,zip_code", [("CA", "90501"), ("WA", "00000"), (None, "00000")])
+def test_link_zip_depends_on_state(world, state, zip_code):
+    world.colors = {"EXP-FGR", "INT-OCDW", state}
+    world.run()
+    link = f"{tracker.SHOP_URL}{TRI}?postal_code={zip_code}"
+    assert world.ntfy[0]["click"] == link
+    assert world.discord[0]["embeds"][0]["url"] == link
+
+
+def test_test_notify_uses_saved_listing(world):
+    world.run()
+    assert tracker.test_notify(world.state) == []
+    assert world.ntfy[1]["title"].startswith("TEST 2025 R1T Tri Max")
+    assert TRI in world.ntfy[1]["click"]
 
 
 def test_all_terrain_does_not_override_colors(world):
