@@ -1,6 +1,6 @@
 {
-  "require_all_terrain_package": false,
-  "in_california": true,
+  "require_all_terrain_package": true,
+  "in_california": false,
   "push_exteriors": {
     "Glacier White": true,
     "LA Silver": false,
