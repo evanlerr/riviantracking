@@ -1,0 +1,15 @@
+{
+  "last_heartbeat": "2026-12-26T19:11:12.107852+00:00",
+  "listings": {
+    "bd0544155a50930b74ef55df80aec587": {
+      "discord_done": true,
+      "exterior": "Forest Green",
+      "interior": "Ocean Coast Signature",
+      "listed": "2026-12-23T21:57:02Z",
+      "ntfy_done": true,
+      "price": "$81,500",
+      "push": true,
+      "title": "2025 R1T Tri Max"
+    }
+  }
+}
