@@ -1,7 +1,7 @@
 """Alert on used Gen 2 Rivian R1T Tri/Quad listings, using Roamer's Atom feed.
 
 Discord gets every match. ntfy gets only matches that pass every filter in
-config.json: exterior, interior and, if required, the All-Terrain Package.
+config.json: exterior, interior, All-Terrain Package and California.
 """
 
 import argparse
@@ -70,6 +70,25 @@ INTERIORS = {
     "Sandstone + Dark Ash Wood": "INT-SND",
 }
 
+# Nearby states and those that usually have used R1Ts come first, because the
+# lookup stops at the first hit.
+STATES = {
+    "California": "CA", "Washington": "WA", "Oregon": "OR", "Idaho": "ID",
+    "Nevada": "NV", "Utah": "UT", "Arizona": "AZ", "Colorado": "CO",
+    "Texas": "TX", "Florida": "FL", "Georgia": "GA", "Illinois": "IL",
+    "Massachusetts": "MA", "Michigan": "MI", "Minnesota": "MN", "Missouri": "MO",
+    "New Hampshire": "NH", "Ohio": "OH", "Tennessee": "TN", "Virginia": "VA",
+    "New York": "NY", "New Jersey": "NJ", "Pennsylvania": "PA", "Maryland": "MD",
+    "North Carolina": "NC", "South Carolina": "SC", "Indiana": "IN",
+    "Wisconsin": "WI", "Connecticut": "CT", "Montana": "MT", "New Mexico": "NM",
+    "Oklahoma": "OK", "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA",
+    "Alabama": "AL", "Arkansas": "AR", "Iowa": "IA", "Nebraska": "NE",
+    "Delaware": "DE", "District of Columbia": "DC", "Maine": "ME",
+    "Vermont": "VT", "Rhode Island": "RI", "West Virginia": "WV",
+    "Mississippi": "MS", "Wyoming": "WY", "North Dakota": "ND",
+    "South Dakota": "SD", "Alaska": "AK", "Hawaii": "HI",
+}
+
 
 # --- HTTP -------------------------------------------------------------------
 
@@ -132,10 +151,10 @@ def matching(listings):
     return {k: v for k, v in listings.items() if MOTOR.search(v["title"])}
 
 
-def lookup_colors(ids, param, codes, enabled):
-    """Find each listing's color by asking the feed for one color at a time.
+def lookup_option(ids, param, codes, enabled):
+    """Find each listing's color or state by asking the feed for one at a time.
 
-    Returns ({listing_id: color name}, error or None). Enabled colors go first
+    Returns ({listing_id: name}, error or None). Enabled colors go first
     so a truck you want is identified soonest.
     """
     found = {}
@@ -146,7 +165,7 @@ def lookup_colors(ids, param, codes, enabled):
         try:
             hits = fetch_feed([(param, codes[name])], retry=False)
         except (OSError, ValueError, ET.ParseError) as error:
-            return found, f"color lookup stopped: {describe(error)}"
+            return found, f"{param} lookup stopped: {describe(error)}"
         for listing_id in ids & hits.keys():
             found.setdefault(listing_id, name)
     return found, None
@@ -166,7 +185,7 @@ def lookup_all_terrain(ids):
 
 
 def load_config(path):
-    """Return (exteriors, interiors, require_all_terrain, error).
+    """Return (exteriors, interiors, require_all_terrain, in_california, error).
 
     Any error turns filtering off.
     """
@@ -181,12 +200,13 @@ def load_config(path):
             if not all(isinstance(v, bool) for v in section.values()):
                 raise ValueError(f"{key}: every value must be true or false")
             result.append(section)
-        required = config["require_all_terrain_package"]
-        if not isinstance(required, bool):
-            raise ValueError("require_all_terrain_package must be true or false")
-        return result[0], result[1], required, None
+        for key in ("require_all_terrain_package", "in_california"):
+            if not isinstance(config[key], bool):
+                raise ValueError(f"{key} must be true or false")
+            result.append(config[key])
+        return *result, None
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        return {}, {}, False, f"config.json is invalid, so every match pushes: {error}"
+        return {}, {}, False, True, f"config.json is invalid, so every match pushes: {error}"
 
 
 def load_state(path):
@@ -232,8 +252,8 @@ def summary(item):
         f"Exterior: {item['exterior']}\n"
         f"Interior: {item['interior']}\n"
         f"All-Terrain Package: {item.get('all_terrain', UNKNOWN)}\n"
-        f"Listed: {listed_time(item)}\n"
-        "Check that Rivian will sell it in your state; some are restricted."
+        f"Location: {item.get('state', UNKNOWN)}\n"
+        f"Listed: {listed_time(item)}"
     )
 
 
@@ -317,7 +337,9 @@ def run(config_path, state_path, dry_run=False, now=None):
     errors = []
     state = load_state(state_path)
     known = state["listings"]
-    exteriors, interiors, need_all_terrain, config_error = load_config(config_path)
+    exteriors, interiors, need_all_terrain, in_california, config_error = (
+        load_config(config_path)
+    )
     if config_error:
         errors.append(config_error)
 
@@ -327,23 +349,27 @@ def run(config_path, state_path, dry_run=False, now=None):
 
     new = current.keys() - known.keys()
     if new:
-        ext, ext_error = lookup_colors(new, "exterior[]", EXTERIORS, exteriors)
-        inn, int_error = lookup_colors(new, "interior[]", INTERIORS, interiors)
+        ext, ext_error = lookup_option(new, "exterior[]", EXTERIORS, exteriors)
+        inn, int_error = lookup_option(new, "interior[]", INTERIORS, interiors)
         atp, atp_error = lookup_all_terrain(new)
-        errors += [e for e in (ext_error, int_error, atp_error) if e]
+        states, state_error = lookup_option(new, "pre_owned_state", STATES, {})
+        errors += [e for e in (ext_error, int_error, atp_error, state_error) if e]
         for listing_id in new:
             exterior = ext.get(listing_id, UNKNOWN)
             interior = inn.get(listing_id, UNKNOWN)
+            location = states.get(listing_id, UNKNOWN)
             push = (
                 exteriors.get(exterior, True)
                 and interiors.get(interior, True)
                 and not (need_all_terrain and atp[listing_id] == "no")
+                and (in_california or location != "California")
             )
             known[listing_id] = {
                 **current[listing_id],
                 "exterior": exterior,
                 "interior": interior,
                 "all_terrain": atp[listing_id],
+                "state": location,
                 "push": push,
                 "ntfy_done": not push,
                 "discord_done": False,
@@ -373,6 +399,7 @@ def test_notify():
         "exterior": "Forest Green",
         "interior": "Ocean Coast Signature",
         "all_terrain": "no",
+        "state": "California",
         "push": True,
     }
     results = [attempt("ntfy", send_ntfy, "0" * 32, item),

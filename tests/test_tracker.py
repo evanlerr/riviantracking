@@ -25,7 +25,7 @@ class World:
     def __init__(self, tmp_path):
         self.config, self.state = tmp_path / "config.json", tmp_path / "state.json"
         self.feed = FEED
-        self.colors = {"EXP-FGR", "INT-OCDW"}
+        self.colors = {"EXP-FGR", "INT-OCDW", "CA"}
         self.fail = {}
         self.gets, self.ntfy, self.discord, self.beats = [], [], [], []
         self.set_config()
@@ -34,7 +34,8 @@ class World:
         ext = {n: n != off.get("ext") for n in tracker.EXTERIORS}
         inn = {n: n != off.get("int") for n in tracker.INTERIORS}
         self.config.write_text(json.dumps({"push_exteriors": ext, "push_interiors": inn,
-                                           "require_all_terrain_package": off.get("atp", False)}))
+                                           "require_all_terrain_package": off.get("atp", False),
+                                           "in_california": off.get("ca", True)}))
 
     def http(self, url, payload=None):
         kind = "feed" if payload is None else "ntfy" if "ntfy" in url else "discord"
@@ -42,7 +43,8 @@ class World:
             self.gets.append(url)
             query = parse_qs(urlsplit(url).query)
             color = (query.get("exterior[]") or query.get("interior[]")
-                     or query.get("features[]") or [None])[0]
+                     or query.get("features[]")
+                     or query.get("pre_owned_state") or [None])[0]
             if color and "lookup" in self.fail:
                 raise self.fail["lookup"]
             if not color and "feed" in self.fail:
@@ -126,6 +128,18 @@ def test_all_terrain_filter(world, required, has_it, pushes):
     assert f"All-Terrain Package: {'yes' if has_it else 'no'}" in text
 
 
+@pytest.mark.parametrize("allowed,state,name,pushes", [
+    (True, "CA", "California", 1), (False, "CA", "California", 0),
+    (False, "WA", "Washington", 1), (False, None, "unknown", 1),
+])
+def test_california_filter(world, allowed, state, name, pushes):
+    world.set_config(ca=allowed)
+    world.colors = {"EXP-FGR", "INT-OCDW", state}
+    assert world.run() == []
+    assert world.counts() == (pushes, 1)
+    assert f"Location: {name}" in world.discord[0]["embeds"][0]["description"]
+
+
 def test_all_terrain_does_not_override_colors(world):
     world.set_config(atp=True, ext="Forest Green")
     world.colors.add("ATP-001")
@@ -141,7 +155,7 @@ def test_unknown_all_terrain_still_pushes(world):
 
 
 def test_repo_config_is_valid():
-    assert tracker.load_config(tracker.ROOT / "config.json")[3] is None
+    assert tracker.load_config(tracker.ROOT / "config.json")[-1] is None
 
 
 def test_unknown_color_still_pushes(world):
@@ -153,9 +167,9 @@ def test_unknown_color_still_pushes(world):
 
 def test_failed_lookup_still_pushes_and_reports(world):
     world.fail["lookup"] = http_error(429)
-    assert len(world.run()) == 3
+    assert len(world.run()) == 4
     assert world.counts() == (1, 1)
-    assert len(world.gets) == 4  # Stops at the first refusal for each kind.
+    assert len(world.gets) == 5  # Stops at the first refusal for each kind.
 
 
 @pytest.mark.parametrize("text", [

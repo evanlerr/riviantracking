@@ -3,11 +3,11 @@
 Watches for used Gen 2 Rivian R1T Tri and Quad listings. Discord gets every
 match. ntfy pushes to your phone only when the truck passes every filter in
 `config.json`: its exterior **and** interior are both `true`, and it has the
-All-Terrain Package if you require it. Each listing alerts once; price changes
+All-Terrain Package if you require it. California trucks can be excluded. Each listing alerts once; price changes
 don't alert.
 
 Listings come from [Roamer's](https://evroamer.com/inventory) Atom feed: one
-request per check, plus up to 25 color and package lookups when a new match appears. Nothing
+request per check, plus color, package and state lookups (usually under 45, one per second) when a new match appears. Nothing
 is requested from Rivian.
 
 ## Choose what reaches your phone
@@ -15,6 +15,8 @@ is requested from Rivian.
 Edit `config.json` (GitHub's website works). Changes apply from the next check.
 Set `require_all_terrain_package` to `true` to push only trucks with that package.
 It means the factory package, not just all-terrain wheels.
+Set `in_california` to `false` to keep trucks located in California off your
+phone; trucks in other states are unaffected.
 Keep every name and only change `true`/`false`. If the file is invalid, every
 match pushes and the run fails, so a typo can't hide a truck.
 
