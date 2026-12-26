@@ -1,0 +1,39 @@
+name: Check listings
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_notify:
+        description: Send a test message to both channels instead of checking
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: check-listings
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ZIP_CODE: ${{ secrets.ZIP_CODE }}
+        run: python3 tracker.py ${{ inputs.test_notify && '--test-notify' || '' }}
+      - name: Save state
+        if: always()
+        run: |
+          git add -A state.json 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update listing state"
+          git pull --rebase
+          git push

@@ -1,0 +1,375 @@
+"""Alert on used Gen 2 Rivian R1T Tri/Quad listings, using Roamer's Atom feed.
+
+Discord gets every match. ntfy gets only matches whose exterior and interior
+are both enabled in config.json.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).parent
+FEED_URL = "https://evroamer.com/inventory.atom"
+FEED_PARAMS = [
+    ("condition", "PRE_OWNED_VEHICLE"),
+    ("region", "US"),
+    ("model[]", "R1T"),
+    ("generation[]", "GEN-2"),
+    ("sort", "newest"),
+]
+SHOP_URL = "https://rivian.com/configurations/inventory/pre-owned/"
+NTFY_URL = "https://ntfy.sh/"
+USER_AGENT = "r1t-listing-alerts/1.0 (personal feed reader)"
+
+MOTOR = re.compile(r"\b(Tri|Quad)\b")
+LISTING_ID = re.compile(r"/inventory/([0-9a-f]{32})$")
+ATOM = {"a": "http://www.w3.org/2005/Atom"}
+
+FORGET_AFTER = timedelta(hours=1)
+HEARTBEAT_EVERY = timedelta(days=7)
+LOOKUP_PAUSE = 1.0
+UNKNOWN = "unknown"
+
+EXTERIORS = {
+    "Glacier White": "EXP-GWT",
+    "LA Silver": "EXP-LSV",
+    "Esker Silver": "EXP-ESV",
+    "Limestone": "EXP-LST",
+    "Half Moon Grey": "EXP-HMG",
+    "El Cap Granite": "EXP-ELG",
+    "Midnight": "EXP-MDN",
+    "Forest Green": "EXP-FGR",
+    "Launch Green": "EXP-LGR",
+    "Storm Blue": "EXP-SBL",
+    "Rivian Blue": "EXP-RBL",
+    "Catalina Cove": "EXP-CBL",
+    "Red Canyon": "EXP-CRD",
+    "California Dune": "EXP-CDN",
+    "Compass Yellow": "EXP-CYL",
+    "Borealis": "EXP-BPR",
+}
+INTERIORS = {
+    "Black Mountain": "INT-BMP",
+    "Black Mountain Signature": "INT-PBMP",
+    "Forest Edge + Warm Ash Wood": "INT-GRP",
+    "Forest Edge + Brown Ash Wood": "INT-GRP2",
+    "Ocean Coast": "INT-GYP",
+    "Ocean Coast Signature": "INT-OCDW",
+    "Slate Sky Signature": "INT-SSWW",
+    "Sandstone + Dark Ash Wood": "INT-SND",
+}
+
+
+# --- HTTP -------------------------------------------------------------------
+
+
+def http(url, payload=None):
+    headers = {"User-Agent": USER_AGENT}
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode()
+    request = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return response.read()
+
+
+def describe(error):
+    """Describe an error without its message, which could contain a secret URL."""
+    code = getattr(error, "code", None)
+    return f"{type(error).__name__}{f' {code}' if code else ''}"
+
+
+# --- Feed -------------------------------------------------------------------
+
+
+def parse_feed(xml):
+    """Return {listing_id: {title, price, listed}} for every entry."""
+    root = ET.fromstring(xml)
+    if root.tag != f"{{{ATOM['a']}}}feed":
+        raise ValueError("response is not an Atom feed")
+    listings = {}
+    for entry in root.findall("a:entry", ATOM):
+        link = entry.find("a:link", ATOM)
+        match = LISTING_ID.search(link.get("href", "") if link is not None else "")
+        if not match:
+            raise ValueError("feed entry has no recognizable listing ID")
+        price = re.search(r"\$[\d,]*\d", entry.findtext("a:content", "", ATOM))
+        listings[match[1]] = {
+            "title": entry.findtext("a:title", "", ATOM).strip(),
+            "price": price[0] if price else "price unknown",
+            "listed": entry.findtext("a:published", "", ATOM),
+        }
+    return listings
+
+
+def fetch_feed(extra=(), retry=True):
+    url = f"{FEED_URL}?{urlencode([*FEED_PARAMS, *extra])}"
+    try:
+        return parse_feed(http(url))
+    except urllib.error.HTTPError as error:
+        if not retry or error.code in (403, 429):
+            raise
+    except OSError:
+        if not retry:
+            raise
+    time.sleep(5)
+    return parse_feed(http(url))
+
+
+def matching(listings):
+    return {k: v for k, v in listings.items() if MOTOR.search(v["title"])}
+
+
+def lookup_colors(ids, param, codes, enabled):
+    """Find each listing's color by asking the feed for one color at a time.
+
+    Returns ({listing_id: color name}, error or None). Enabled colors go first
+    so a truck you want is identified soonest.
+    """
+    found = {}
+    for name in sorted(codes, key=lambda n: not enabled.get(n, True)):
+        if len(found) == len(ids):
+            break
+        time.sleep(LOOKUP_PAUSE)
+        try:
+            hits = fetch_feed([(param, codes[name])], retry=False)
+        except (OSError, ValueError, ET.ParseError) as error:
+            return found, f"color lookup stopped: {describe(error)}"
+        for listing_id in ids & hits.keys():
+            found.setdefault(listing_id, name)
+    return found, None
+
+
+# --- Config and state -------------------------------------------------------
+
+
+def load_config(path):
+    """Return (exteriors, interiors, error). Any error turns filtering off."""
+    try:
+        config = json.loads(path.read_text())
+        result = []
+        for key, codes in (("push_exteriors", EXTERIORS), ("push_interiors", INTERIORS)):
+            section = config[key]
+            if section.keys() != codes.keys():
+                names = ", ".join(sorted(section.keys() ^ codes.keys()))
+                raise ValueError(f"{key}: misspelled or missing: {names}")
+            if not all(isinstance(v, bool) for v in section.values()):
+                raise ValueError(f"{key}: every value must be true or false")
+            result.append(section)
+        return result[0], result[1], None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        return {}, {}, f"config.json is invalid, so every match pushes: {error}"
+
+
+def load_state(path):
+    if not path.exists():
+        return {"last_heartbeat": None, "listings": {}}
+    return json.loads(path.read_text())
+
+
+def save_state(path, state):
+    path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+
+
+def update_presence(known, current, now):
+    """Track listings that left the feed; forget them after FORGET_AFTER."""
+    for listing_id in list(known):
+        item = known[listing_id]
+        if listing_id in current:
+            since = item.pop("missing_since", None)
+        else:
+            since = item.setdefault("missing_since", now.isoformat())
+        if since and now - datetime.fromisoformat(since) >= FORGET_AFTER:
+            del known[listing_id]
+
+
+# --- Notifications ----------------------------------------------------------
+
+
+def shop_link(listing_id):
+    zip_code = os.environ.get("ZIP_CODE", "").strip()
+    return SHOP_URL + listing_id + (f"?postal_code={zip_code}" if zip_code else "")
+
+
+def listed_time(item):
+    try:
+        listed = datetime.fromisoformat(item["listed"])
+    except ValueError:
+        return "time unknown"
+    return listed.astimezone(ZoneInfo("America/Los_Angeles")).strftime("%b %d, %I:%M %p PT")
+
+
+def summary(item):
+    return (
+        f"Exterior: {item['exterior']}\n"
+        f"Interior: {item['interior']}\n"
+        f"Listed: {listed_time(item)}\n"
+        "Check that Rivian will sell it in your state; some are restricted."
+    )
+
+
+def post_discord(payload):
+    url = os.environ["DISCORD_WEBHOOK_URL"].strip()
+    http(url, {**payload, "allowed_mentions": {"parse": []}})
+
+
+def send_discord(listing_id, item):
+    post_discord({
+        "embeds": [{
+            "title": f"{item['title']} - {item['price']}",
+            "url": shop_link(listing_id),
+            "description": summary(item)
+            + f"\nPhone push: {'yes' if item['push'] else 'no (color turned off)'}",
+        }]
+    })
+
+
+def send_ntfy(listing_id, item):
+    http(NTFY_URL, {
+        "topic": os.environ["NTFY_TOPIC"].strip(),
+        "title": f"{item['title']} - {item['price']}",
+        "message": summary(item),
+        "priority": 5,
+        "tags": ["pickup_truck"],
+        "click": shop_link(listing_id),
+    })
+
+
+def attempt(label, send, *args):
+    """Send one notification. Returns an error string, or None on success."""
+    try:
+        send(*args)
+    except KeyError as error:
+        return f"{label}: missing secret {error.args[0]}"
+    except (OSError, ValueError) as error:
+        return f"{label}: {describe(error)}"
+
+
+def deliver(known):
+    """Send everything still unsent. The urgent channel goes first."""
+    errors = []
+    for channel, send in (("ntfy", send_ntfy), ("discord", send_discord)):
+        for listing_id, item in known.items():
+            if item[f"{channel}_done"]:
+                continue
+            if channel == "ntfy" and "missing_since" in item:
+                continue  # Already gone; not worth waking anyone up.
+            error = attempt(channel, send, listing_id, item)
+            if error:
+                errors.append(error)
+            else:
+                item[f"{channel}_done"] = True
+    return errors
+
+
+def heartbeat(state, now):
+    last = state["last_heartbeat"]
+    if last and now - datetime.fromisoformat(last) < HEARTBEAT_EVERY:
+        return None
+    count = sum("missing_since" not in v for v in state["listings"].values())
+    error = attempt("heartbeat", post_discord, {
+        "content": f"R1T tracker is still running. Tri/Quad listings right now: {count}.",
+        "flags": 4096,  # Discord's "suppress notifications" flag.
+    })
+    if not error:
+        state["last_heartbeat"] = now.isoformat()
+    return error
+
+
+# --- Main -------------------------------------------------------------------
+
+
+def run(config_path, state_path, dry_run=False, now=None):
+    """Check once. Returns a list of errors; an empty list means all is well."""
+    now = now or datetime.now(timezone.utc)
+    errors = []
+    state = load_state(state_path)
+    known = state["listings"]
+    exteriors, interiors, config_error = load_config(config_path)
+    if config_error:
+        errors.append(config_error)
+
+    listings = fetch_feed()
+    current = matching(listings)
+    update_presence(known, current, now)
+
+    new = current.keys() - known.keys()
+    if new:
+        ext, ext_error = lookup_colors(new, "exterior[]", EXTERIORS, exteriors)
+        inn, int_error = lookup_colors(new, "interior[]", INTERIORS, interiors)
+        errors += [e for e in (ext_error, int_error) if e]
+        for listing_id in new:
+            exterior = ext.get(listing_id, UNKNOWN)
+            interior = inn.get(listing_id, UNKNOWN)
+            push = exteriors.get(exterior, True) and interiors.get(interior, True)
+            known[listing_id] = {
+                **current[listing_id],
+                "exterior": exterior,
+                "interior": interior,
+                "push": push,
+                "ntfy_done": not push,
+                "discord_done": False,
+            }
+    print(f"{len(listings)} Gen 2 R1Ts, {len(current)} Tri/Quad, {len(new)} new")
+
+    if dry_run:
+        for listing_id in new:
+            item = known[listing_id]
+            print(f"\n{item['title']} - {item['price']}\n{summary(item)}")
+            print(f"Phone push: {item['push']}\n{shop_link(listing_id)}")
+        return errors
+
+    errors += deliver(known)
+    heartbeat_error = heartbeat(state, now)
+    if heartbeat_error:
+        errors.append(heartbeat_error)
+    save_state(state_path, state)
+    return errors
+
+
+def test_notify():
+    item = {
+        "title": "TEST 2025 R1T Tri Max",
+        "price": "$0",
+        "listed": datetime.now(timezone.utc).isoformat(),
+        "exterior": "Forest Green",
+        "interior": "Ocean Coast Signature",
+        "push": True,
+    }
+    results = [attempt("ntfy", send_ntfy, "0" * 32, item),
+               attempt("discord", send_discord, "0" * 32, item)]
+    return [e for e in results if e]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print alerts; send nothing and leave state.json alone")
+    parser.add_argument("--test-notify", action="store_true",
+                        help="send a test message to both channels")
+    args = parser.parse_args()
+    if args.test_notify:
+        errors = test_notify()
+    else:
+        try:
+            errors = run(ROOT / "config.json", ROOT / "state.json", args.dry_run)
+        except (OSError, ValueError, ET.ParseError) as error:
+            errors = [f"check failed: {describe(error)}"]
+    for error in errors:
+        print(f"ERROR: {error}", file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,13 @@
+[project]
+name = "r1t-listing-alerts"
+version = "0.1.0"
+description = "Alerts for used Gen 2 Rivian R1T Tri/Quad listings"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

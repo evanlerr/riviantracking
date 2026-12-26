@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xml:lang="en-US" xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:evroamer.com,2005:/inventory</id>
+  <link rel="alternate" type="text/html" href="https://evroamer.com"/>
+  <link rel="self" type="application/atom+xml" href="https://evroamer.com/inventory.atom?condition=PRE_OWNED_VEHICLE&amp;region=US&amp;model%5B%5D=R1T&amp;generation%5B%5D=GEN-2"/>
+  <title>RivianRoamer - Vehicle Listings</title>
+  <author>
+    <name>Roamer</name>
+  </author>
+  <updated>2026-12-26T18:46:49Z</updated>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a2a4e8-604f-7f57-863b-8c7e6357b42b</id>
+    <published>2026-12-23T21:57:02Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/bd0544155a50930b74ef55df80aec587"/>
+    <title>2025 R1T Tri Max</title>
+    <content type="text">$81,500, 2025 R1T Tri Max</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a2a4d6-1215-77ba-993c-ffa210b18f61</id>
+    <published>2026-12-23T21:37:02Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/5ababbded0ff30248704cddc40525f0e"/>
+    <title>2025 R1T Dual Max</title>
+    <content type="text">$60,700, 2025 R1T Dual Max</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a2a4c9-4af6-7478-8e72-42a1622a9545</id>
+    <published>2026-12-23T21:23:05Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/8b26a5f437affc18a0befa577b831157"/>
+    <title>2025 R1T Dual Performance Max</title>
+    <content type="text">$78,300, 2025 R1T Dual Performance Max</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a2a4c9-4ad6-70de-9aa8-80085bdaee99</id>
+    <published>2026-12-23T21:23:05Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/69fe6d127efb75f1d47a1d7ea9c4b47b"/>
+    <title>2025 R1T Dual Performance Max</title>
+    <content type="text">$78,200, 2025 R1T Dual Performance Max</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a15631-3f32-759a-b5c8-6a399a2dda26</id>
+    <published>2026-10-19T22:03:50Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/d34a0ee6c322e109915c5403d4a1cc13"/>
+    <title>2025 R1T Dual Standard</title>
+    <content type="text">$57,500, 2025 R1T Dual Standard</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a22f48-af56-71f6-89d0-90f062d56541</id>
+    <published>2026-12-01T01:47:02Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/f5ddfccc97ce3fd1f2b1e53051c6440a"/>
+    <title>2025 R1T Dual Standard</title>
+    <content type="text">$62,100, 2025 R1T Dual Standard</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a27702-807b-7421-bed9-54c2673cc400</id>
+    <published>2026-12-15T00:03:02Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/8a30033483afe3ae8e0be0a518805ac7"/>
+    <title>2025 R1T Dual Standard</title>
+    <content type="text">$51,800, 2025 R1T Dual Standard</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a19df1-c59f-79aa-a8bc-8c7df12462df</id>
+    <published>2026-11-02T20:27:10Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/f1ed97f8f98b99dd152418fa7cc0c43b"/>
+    <title>2025 R1T Dual Standard</title>
+    <content type="text">$59,200, 2025 R1T Dual Standard</content>
+  </entry>
+  <entry>
+    <id>tag:evroamer.com,2005:VehicleListing/01a22f34-8c22-716c-a065-b746afcb3580</id>
+    <published>2026-12-01T01:25:02Z</published>
+    <updated>2026-12-25T01:24:07Z</updated>
+    <link rel="alternate" type="text/html" href="https://evroamer.com/inventory/35564dbcb771fd3244d149cdaffdc90e"/>
+    <title>2025 R1T Dual Standard</title>
+    <content type="text">$58,200, 2025 R1T Dual Standard</content>
+  </entry>
+</feed>

@@ -1,0 +1,30 @@
+{
+  "push_exteriors": {
+    "Glacier White": true,
+    "LA Silver": true,
+    "Esker Silver": true,
+    "Limestone": true,
+    "Half Moon Grey": true,
+    "El Cap Granite": true,
+    "Midnight": true,
+    "Forest Green": true,
+    "Launch Green": true,
+    "Storm Blue": true,
+    "Rivian Blue": true,
+    "Catalina Cove": true,
+    "Red Canyon": true,
+    "California Dune": true,
+    "Compass Yellow": true,
+    "Borealis": true
+  },
+  "push_interiors": {
+    "Black Mountain": true,
+    "Black Mountain Signature": true,
+    "Forest Edge + Warm Ash Wood": true,
+    "Forest Edge + Brown Ash Wood": true,
+    "Ocean Coast": true,
+    "Ocean Coast Signature": true,
+    "Slate Sky Signature": true,
+    "Sandstone + Dark Ash Wood": true
+  }
+}
