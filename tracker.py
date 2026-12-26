@@ -1,7 +1,7 @@
 """Alert on used Gen 2 Rivian R1T Tri/Quad listings, using Roamer's Atom feed.
 
-Discord gets every match. ntfy gets only matches whose exterior and interior
-are both enabled in config.json.
+Discord gets every match. ntfy gets only matches that pass every filter in
+config.json: exterior, interior and, if required, the All-Terrain Package.
 """
 
 import argparse
@@ -39,6 +39,7 @@ FORGET_AFTER = timedelta(hours=1)
 HEARTBEAT_EVERY = timedelta(days=7)
 LOOKUP_PAUSE = 1.0
 UNKNOWN = "unknown"
+ALL_TERRAIN = ("features[]", "ATP-001")
 
 EXTERIORS = {
     "Glacier White": "EXP-GWT",
@@ -151,11 +152,24 @@ def lookup_colors(ids, param, codes, enabled):
     return found, None
 
 
+def lookup_all_terrain(ids):
+    """Return ({listing_id: "yes"/"no"/"unknown"}, error or None)."""
+    time.sleep(LOOKUP_PAUSE)
+    try:
+        hits = fetch_feed([ALL_TERRAIN], retry=False)
+    except (OSError, ValueError, ET.ParseError) as error:
+        return dict.fromkeys(ids, UNKNOWN), f"All-Terrain lookup stopped: {describe(error)}"
+    return {i: "yes" if i in hits else "no" for i in ids}, None
+
+
 # --- Config and state -------------------------------------------------------
 
 
 def load_config(path):
-    """Return (exteriors, interiors, error). Any error turns filtering off."""
+    """Return (exteriors, interiors, require_all_terrain, error).
+
+    Any error turns filtering off.
+    """
     try:
         config = json.loads(path.read_text())
         result = []
@@ -167,9 +181,12 @@ def load_config(path):
             if not all(isinstance(v, bool) for v in section.values()):
                 raise ValueError(f"{key}: every value must be true or false")
             result.append(section)
-        return result[0], result[1], None
+        required = config["require_all_terrain_package"]
+        if not isinstance(required, bool):
+            raise ValueError("require_all_terrain_package must be true or false")
+        return result[0], result[1], required, None
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        return {}, {}, f"config.json is invalid, so every match pushes: {error}"
+        return {}, {}, False, f"config.json is invalid, so every match pushes: {error}"
 
 
 def load_state(path):
@@ -214,6 +231,7 @@ def summary(item):
     return (
         f"Exterior: {item['exterior']}\n"
         f"Interior: {item['interior']}\n"
+        f"All-Terrain Package: {item.get('all_terrain', UNKNOWN)}\n"
         f"Listed: {listed_time(item)}\n"
         "Check that Rivian will sell it in your state; some are restricted."
     )
@@ -230,7 +248,7 @@ def send_discord(listing_id, item):
             "title": f"{item['title']} - {item['price']}",
             "url": shop_link(listing_id),
             "description": summary(item)
-            + f"\nPhone push: {'yes' if item['push'] else 'no (color turned off)'}",
+            + f"\nPhone push: {'yes' if item['push'] else 'no (filtered by config.json)'}",
         }]
     })
 
@@ -259,6 +277,7 @@ def attempt(label, send, *args):
 def deliver(known):
     """Send everything still unsent. The urgent channel goes first."""
     errors = []
+    sent = {"ntfy": 0, "discord": 0}
     for channel, send in (("ntfy", send_ntfy), ("discord", send_discord)):
         for listing_id, item in known.items():
             if item[f"{channel}_done"]:
@@ -270,6 +289,8 @@ def deliver(known):
                 errors.append(error)
             else:
                 item[f"{channel}_done"] = True
+                sent[channel] += 1
+    print(f"Alerts sent: {sent['ntfy']} ntfy, {sent['discord']} Discord")
     return errors
 
 
@@ -296,7 +317,7 @@ def run(config_path, state_path, dry_run=False, now=None):
     errors = []
     state = load_state(state_path)
     known = state["listings"]
-    exteriors, interiors, config_error = load_config(config_path)
+    exteriors, interiors, need_all_terrain, config_error = load_config(config_path)
     if config_error:
         errors.append(config_error)
 
@@ -308,15 +329,21 @@ def run(config_path, state_path, dry_run=False, now=None):
     if new:
         ext, ext_error = lookup_colors(new, "exterior[]", EXTERIORS, exteriors)
         inn, int_error = lookup_colors(new, "interior[]", INTERIORS, interiors)
-        errors += [e for e in (ext_error, int_error) if e]
+        atp, atp_error = lookup_all_terrain(new)
+        errors += [e for e in (ext_error, int_error, atp_error) if e]
         for listing_id in new:
             exterior = ext.get(listing_id, UNKNOWN)
             interior = inn.get(listing_id, UNKNOWN)
-            push = exteriors.get(exterior, True) and interiors.get(interior, True)
+            push = (
+                exteriors.get(exterior, True)
+                and interiors.get(interior, True)
+                and not (need_all_terrain and atp[listing_id] == "no")
+            )
             known[listing_id] = {
                 **current[listing_id],
                 "exterior": exterior,
                 "interior": interior,
+                "all_terrain": atp[listing_id],
                 "push": push,
                 "ntfy_done": not push,
                 "discord_done": False,
@@ -345,6 +372,7 @@ def test_notify():
         "listed": datetime.now(timezone.utc).isoformat(),
         "exterior": "Forest Green",
         "interior": "Ocean Coast Signature",
+        "all_terrain": "no",
         "push": True,
     }
     results = [attempt("ntfy", send_ntfy, "0" * 32, item),

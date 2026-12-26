@@ -33,14 +33,16 @@ class World:
     def set_config(self, **off):
         ext = {n: n != off.get("ext") for n in tracker.EXTERIORS}
         inn = {n: n != off.get("int") for n in tracker.INTERIORS}
-        self.config.write_text(json.dumps({"push_exteriors": ext, "push_interiors": inn}))
+        self.config.write_text(json.dumps({"push_exteriors": ext, "push_interiors": inn,
+                                           "require_all_terrain_package": off.get("atp", False)}))
 
     def http(self, url, payload=None):
         kind = "feed" if payload is None else "ntfy" if "ntfy" in url else "discord"
         if kind == "feed":
             self.gets.append(url)
             query = parse_qs(urlsplit(url).query)
-            color = (query.get("exterior[]") or query.get("interior[]") or [None])[0]
+            color = (query.get("exterior[]") or query.get("interior[]")
+                     or query.get("features[]") or [None])[0]
             if color and "lookup" in self.fail:
                 raise self.fail["lookup"]
             if not color and "feed" in self.fail:
@@ -111,6 +113,37 @@ def test_disabled_color_goes_to_discord_only(world, off):
     assert world.counts() == (0, 1)  # Enabling later doesn't push old trucks.
 
 
+@pytest.mark.parametrize("required,has_it,pushes", [
+    (True, True, 1), (True, False, 0), (False, True, 1), (False, False, 1),
+])
+def test_all_terrain_filter(world, required, has_it, pushes):
+    world.set_config(atp=required)
+    if has_it:
+        world.colors.add("ATP-001")
+    assert world.run() == []
+    assert world.counts() == (pushes, 1)
+    text = world.discord[0]["embeds"][0]["description"]
+    assert f"All-Terrain Package: {'yes' if has_it else 'no'}" in text
+
+
+def test_all_terrain_does_not_override_colors(world):
+    world.set_config(atp=True, ext="Forest Green")
+    world.colors.add("ATP-001")
+    world.run()
+    assert world.counts() == (0, 1)
+
+
+def test_unknown_all_terrain_still_pushes(world):
+    world.set_config(atp=True)
+    world.fail["lookup"] = http_error(500)
+    world.run()
+    assert world.counts() == (1, 1)
+
+
+def test_repo_config_is_valid():
+    assert tracker.load_config(tracker.ROOT / "config.json")[3] is None
+
+
 def test_unknown_color_still_pushes(world):
     world.colors = set()
     assert world.run() == []
@@ -120,9 +153,9 @@ def test_unknown_color_still_pushes(world):
 
 def test_failed_lookup_still_pushes_and_reports(world):
     world.fail["lookup"] = http_error(429)
-    assert len(world.run()) == 2
+    assert len(world.run()) == 3
     assert world.counts() == (1, 1)
-    assert len(world.gets) == 3  # Stops at the first refusal for each kind.
+    assert len(world.gets) == 4  # Stops at the first refusal for each kind.
 
 
 @pytest.mark.parametrize("text", [
