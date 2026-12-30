@@ -1,18 +1,4 @@
 {
   "last_heartbeat": "2026-12-26T19:11:12.107852+00:00",
-  "listings": {
-    "3467f5845a94bc9e1a01587f0eaf88a8": {
-      "all_terrain": "no",
-      "discord_done": true,
-      "exterior": "Storm Blue",
-      "interior": "Black Mountain Signature",
-      "listed": "2026-11-18T21:55:07Z",
-      "missing_since": "2026-12-30T20:52:09.161271+00:00",
-      "ntfy_done": true,
-      "price": "$78,700",
-      "push": false,
-      "state": "Virginia",
-      "title": "2025 R1T Tri Max"
-    }
-  }
+  "listings": {}
 }
