@@ -1,4 +1,17 @@
 {
   "last_heartbeat": "2026-12-26T19:11:12.107852+00:00",
-  "listings": {}
+  "listings": {
+    "17d52bd6972ec8103d2ecaab74d36d04": {
+      "all_terrain": "no",
+      "discord_done": true,
+      "exterior": "Storm Blue",
+      "interior": "Slate Sky Signature",
+      "listed": "2026-12-30T22:49:05Z",
+      "ntfy_done": true,
+      "price": "$82,200",
+      "push": false,
+      "state": "California",
+      "title": "2025 R1T Tri Max"
+    }
+  }
 }
